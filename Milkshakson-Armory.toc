@@ -1,0 +1,30 @@
+## Interface: 16001
+## Title: Milkshakson - Armory
+## Category: Milkshakson
+## Notes: The right gear for each dungeon and raid: mark which items and equipment sets are for which place and spec, and get a warning when you walk in wearing the wrong ones.
+## Notes-ptBR: O equipamento certo para cada masmorra e raide: marque para qual lugar e spec serve cada item e conjunto, e receba um aviso ao entrar com o errado.
+## Author: JJC
+## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Chest_Plate06
+## OptionalDeps: Milkshakson-Translations
+## SavedVariables: MilkshaksonArmoryDB
+## AddonCompartmentFunc: MilkshaksonArmory_OnAddonCompartmentClick
+
+Libs\MilkshaksonUI.lua
+
+# Locale system + English (required)
+Locales\Locales.lua
+Locales\enUS.lua
+
+# Language packs (optional)
+Locales\ptBR.lua
+Theme.lua
+
+Store.lua
+Gear.lua
+Check.lua
+Alert.lua
+Armory.lua
+Options.lua
+About.lua
+Notes.lua
