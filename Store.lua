@@ -4,6 +4,7 @@
 --   sets      = { [equipment set ID] = { name, spec, places } }
 --   last      = { [slot] = link }                  last item worn there without a rule
 --   specNames = { [1 or 2] = "Tank" }
+--   bank      = { [item ID] = link }               gear seen in the bank on the last visit
 -- spec: 0 = any, 1 / 2 = the game's talent group.
 -- places: { [instance ID] = true, all = true }. For an item "all" is every
 -- dungeon and raid; for a set it is every place without a set of its own.
@@ -85,6 +86,28 @@ function S:PruneSets(ids)
     local c = S:Char()
     if not (c and next(ids)) then return end
     for id in pairs(c.sets) do if not ids[id] then c.sets[id] = nil end end
+end
+
+-- Nothing set up yet for this character (no item, no set with a place)?
+function S:IsNew()
+    local c = S:Char()
+    if not c then return false end
+    if #c.rules > 0 then return false end
+    for _, s in pairs(c.sets) do if next(s.places) then return false end end
+    return true
+end
+
+-- Makes a set the default one of a spec, unless that spec has a default already.
+function S:MakeDefault(id, name, spec)
+    local c = S:Char()
+    if not c then return false end
+    for other, s in pairs(c.sets) do
+        if other ~= id and s.places.all and (s.spec == 0 or spec == 0 or s.spec == spec) then return false end
+    end
+    local s = S:SetConf(id, name, true)
+    if next(s.places) then return false end      -- (already set up by the player)
+    s.spec, s.places.all = spec, true
+    return true
 end
 
 -- One place + spec belongs to one set only: takes the places of set `id` away

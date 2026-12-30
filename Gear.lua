@@ -161,6 +161,59 @@ function G:Bags()
     return out
 end
 
+-- The bank can only be read while it is open: what was there is kept per
+-- character. On Forever its tabs are bags of their own.
+function G:ScanBank()
+    local c, B = ns.Store:Char(), C_Container
+    local I = Enum and Enum.BagIndex
+    if not (c and I and B and B.GetContainerNumSlots and B.GetContainerItemLink) then return end
+    local out, total = {}, 0
+    local function Bag(bag)
+        if type(bag) ~= "number" then return end
+        local n = Call(B.GetContainerNumSlots, bag) or 0
+        total = total + n
+        for slot = 1, n do
+            local link = Call(B.GetContainerItemLink, bag, slot)
+            local id = ID(link)
+            if id and not out[id] and G:Slots(id) then out[id] = link end
+        end
+    end
+    for i = 1, 9 do Bag(rawget(I, "CharacterBankTab_" .. i)) end
+    if total == 0 then Bag(rawget(I, "Bank")) end
+    if total > 0 then c.bank = out end           -- (0 slots: not loaded, keep what is known)
+end
+
+-- Gear to pick from: { worn, bags, bank }, each { { id, link } }; an item is
+-- listed once, where it is closest. bank = nil: never seen open.
+function G:Owned()
+    local c, seen = ns.Store:Char(), {}
+    local worn, bags, bank = {}, {}, nil
+    local w = G:Worn()
+    for slot = 1, 19 do
+        local e = w[slot]
+        if e and not seen[e.id] then seen[e.id] = true; worn[#worn + 1] = { id = e.id, link = e.link } end
+    end
+    local function Sorted(t)
+        table.sort(t, function(a, b)
+            local x, y = G:Name(a.id, a.link), G:Name(b.id, b.link)
+            if x ~= y then return x < y end
+            return a.id < b.id
+        end)
+        return t
+    end
+    for id, b in pairs(G:Bags()) do
+        if not seen[id] then seen[id] = true; bags[#bags + 1] = { id = id, link = b.link } end
+    end
+    if c and c.bank then
+        bank = {}
+        for id, link in pairs(c.bank) do
+            if not seen[id] then bank[#bank + 1] = { id = id, link = link } end
+        end
+        Sorted(bank)
+    end
+    return worn, Sorted(bags), bank
+end
+
 -- Remembers what is worn without a rule: it goes back in when a ruled item is wrong.
 function G:Snapshot()
     local c = ns.Store:Char()

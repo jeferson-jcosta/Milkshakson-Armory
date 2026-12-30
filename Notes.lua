@@ -7,14 +7,14 @@ ns.NOTES = {
     { v = "0.1.0",
       en = {
         "**Welcome to Armory!** The right gear for each dungeon and raid.",
-        "**Items:** `/arm`, drag an item to the window and mark the places and the spec it is for.",
+        "**Items:** `/arm`, drag an item to the window and mark the places and the spec it is for. Several at once: mark them in the list (worn, bags, bank).",
         "**Sets:** the game's own equipment sets, each with its places and spec, plus a default one.",
         "**Warning when you walk in:** wrong item worn, right one left in the bags, or the set not all on. **Swap** fixes it with one click, out of combat.",
         "Try the warning with `/arm test`.",
       },
       pt = {
         "**Bem-vindo ao Armory!** O equipamento certo para cada masmorra e raide.",
-        "**Itens:** `/arm`, arraste um item para a janela e marque os lugares e a spec para os quais ele serve.",
+        "**Itens:** `/arm`, arraste um item para a janela e marque os lugares e a spec para os quais ele serve. Vários de uma vez: marque na lista (equipados, bolsas, banco).",
         "**Conjuntos:** os conjuntos do próprio jogo, cada um com seus lugares e spec, e um padrão.",
         "**Aviso ao entrar:** item errado equipado, o certo esquecido na bolsa ou conjunto incompleto. **Trocar** resolve com um clique, fora de combate.",
         "Teste o aviso com `/arm test`.",

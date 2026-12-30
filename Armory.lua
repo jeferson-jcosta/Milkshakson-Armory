@@ -173,11 +173,13 @@ function ns:AskSpecName(spec)
 end
 
 ---------------------------------------------------------------------------
--- Picker beside the window: places (check marks) or the items you wear
+-- Picker beside the window: check marks for places or for the gear to add
 ---------------------------------------------------------------------------
 local picker
 local P_ROWS, P_ROW_H = 17, 21
-local picks, pickOffset, pickOwner = {}, 0, nil
+local picks, pickOffset, pickOwner, pickButton = {}, 0, nil, nil
+
+local function Text(e) return type(e.name) == "function" and e.name() or e.name end
 
 local function PickerRefresh()
     if not (picker and picker:IsShown()) then return end
@@ -188,18 +190,26 @@ local function PickerRefresh()
         row:SetShown(e ~= nil)
         if e then
             local on = e.on and e.on()
-            row.mark:SetTexture(e.icon or (on and "Interface\\Buttons\\UI-CheckBox-Check" or "Interface\\Buttons\\UI-CheckBox-Up"))
-            row.mark:SetShown(not e.header)
-            row.line:SetText(e.header and ("|cffffd100" .. e.name .. "|r") or on and ("|cff60ff60" .. e.name .. "|r") or e.name)
+            row.mark:SetTexture(on and "Interface\\Buttons\\UI-CheckBox-Check" or "Interface\\Buttons\\UI-CheckBox-Up")
+            row.mark:SetShown(e.on ~= nil)
+            local text = Text(e)
+            row.line:SetText(e.header and ("|cffffd100" .. text .. "|r") or on and not e.link and ("|cff60ff60" .. text .. "|r") or text)
         end
     end
     picker.more:SetText(#picks > P_ROWS and L.SCROLL or "")
+    picker.go:SetShown(pickButton ~= nil)
+    if pickButton then
+        local text, enabled = pickButton.text()
+        picker.go:SetText(text)
+        picker.go:SetEnabled(enabled)
+    end
 end
 
-local function OpenPicker(owner, title, entries)
+-- entries = { { name (text or function), on, click, header, link } }; button = { text, click } (optional)
+local function OpenPicker(owner, title, entries, button)
     if not picker then
         picker = CreateFrame("Frame", "MilkshaksonArmoryPicker", frame, "BackdropTemplate")
-        picker:SetSize(260, H)
+        picker:SetSize(300, H)
         picker:SetPoint("TOPLEFT", frame, "TOPRIGHT", 2, 0)
         picker:SetClampedToScreen(true)
         picker:EnableMouse(true)
@@ -210,7 +220,7 @@ local function OpenPicker(owner, title, entries)
         end
         picker.head = picker:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         picker.head:SetPoint("TOPLEFT", 12, -10)
-        picker.head:SetWidth(220)
+        picker.head:SetWidth(260)
         picker.head:SetJustifyH("LEFT")
         picker.head:SetWordWrap(false)
         local close = CreateFrame("Button", nil, picker, "UIPanelCloseButton")
@@ -218,10 +228,14 @@ local function OpenPicker(owner, title, entries)
         close:SetScript("OnClick", function() picker:Hide() end)
         picker.more = picker:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         picker.more:SetPoint("BOTTOMLEFT", 12, 10)
+        picker.go = CreateFrame("Button", "MilkshaksonArmoryPickerGo", picker, "UIPanelButtonTemplate")
+        picker.go:SetSize(120, 22)
+        picker.go:SetPoint("BOTTOMRIGHT", -10, 8)
+        picker.go:SetScript("OnClick", function() if pickButton then pickButton.click() end end)
         picker.rows = {}
         for i = 1, P_ROWS do
             local row = CreateFrame("Button", "MilkshaksonArmoryPick" .. i, picker)
-            row:SetSize(240, P_ROW_H)
+            row:SetSize(280, P_ROW_H)
             row:SetPoint("TOPLEFT", 10, -34 - (i - 1) * P_ROW_H)
             row.mark = row:CreateTexture(nil, "ARTWORK")
             row.mark:SetSize(18, 18)
@@ -236,14 +250,23 @@ local function OpenPicker(owner, title, entries)
                 local e = self.data
                 if e and e.click then e.click(); PickerRefresh() end
             end)
+            row:SetScript("OnEnter", function(self)
+                local e = self.data
+                if not (e and e.link) then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                pcall(GameTooltip.SetHyperlink, GameTooltip, e.link)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
             picker.rows[i] = row
         end
         picker:EnableMouseWheel(true)
         picker:SetScript("OnMouseWheel", function(_, d) pickOffset = pickOffset - d * 3; PickerRefresh() end)
         ns.Theme:Skin(picker, "window", 0)
+        ns.Theme:Skin(picker, "tree")
         ns.Theme:Skin(picker.head, "title")
     end
-    picks, pickOffset, pickOwner = entries, 0, owner
+    picks, pickOffset, pickOwner, pickButton = entries, 0, owner, button
     picker.head:SetText(title)
     picker:Show()
     PickerRefresh()
@@ -251,20 +274,54 @@ end
 
 local function ClosePicker() if picker then picker:Hide() end pickOwner = nil end
 
--- conf = { spec, places } of a rule or a set; onChange after each click
-local function PickPlaces(owner, conf, title, allText, onChange)
-    local entries = {}
+-- Every place of the list marked? kind: "dungeons", "raids" or nil (both)
+local function AllMarked(conf, kind, places)
+    local n = 0
+    for _, p in ipairs(places) do
+        if kind == nil or p.raid == (kind == "raids") then
+            n = n + 1
+            if not conf.places[p.id] then return false end
+        end
+    end
+    return n > 0
+end
+
+-- conf = { spec, places } of a rule or a set; onChange after each click.
+-- isSet: "all" is the default set there, so every place has its own shortcut.
+-- withSpec: a line to choose the spec too (several items at once).
+local function PickPlaces(owner, conf, title, isSet, onChange, withSpec)
+    local entries, places = {}, nil
     local function Add(key, name)
         entries[#entries + 1] = { name = name, on = function() return conf.places[key] end, click = function()
             conf.places[key] = not conf.places[key] or nil
             onChange()
         end }
     end
-    Add("all", allText)
+    if withSpec then
+        entries[1] = { name = function() return L.PICK_SPEC:format(Gear:SpecName(conf.spec)) end, click = function()
+            conf.spec = (conf.spec + 1) % 3
+            onChange()
+        end }
+    end
+    Add("all", isSet and L.OTHER_PLACES or L.ALL_PLACES)
     local here, hereName = Gear:NotePlace()
+    places = Gear:Places()
+    -- shortcuts: mark / clear a whole group with one click
+    local function Group(kind, name)
+        entries[#entries + 1] = { name = name, on = function() return AllMarked(conf, kind, places) end, click = function()
+            local mark = not AllMarked(conf, kind, places) or nil
+            for _, p in ipairs(places) do
+                if kind == nil or p.raid == (kind == "raids") then conf.places[p.id] = mark end
+            end
+            onChange()
+        end }
+    end
+    if isSet then Group(nil, L.EVERY_PLACE) end
+    Group("dungeons", L.ALL_DUNGEONS)
+    Group("raids", L.ALL_RAIDS)
     if here then Add(here, L.THIS_PLACE:format(hereName)) end
     local raid
-    for _, p in ipairs(Gear:Places()) do
+    for _, p in ipairs(places) do
         if p.raid ~= raid then
             raid = p.raid
             entries[#entries + 1] = { header = true, name = raid and L.RAIDS or L.DUNGEONS }
@@ -274,12 +331,20 @@ local function PickPlaces(owner, conf, title, allText, onChange)
     OpenPicker(owner, title, entries)
 end
 
-local function PlacesText(conf, allText)
-    local t = {}
+local function PlacesText(conf, allText, places)
+    local t, groups, done = {}, {}, {}
+    for _, g in ipairs({ { "dungeons", L.ALL_DUNGEONS }, { "raids", L.ALL_RAIDS } }) do
+        if AllMarked(conf, g[1], places) then
+            groups[#groups + 1] = g[2]
+            for _, p in ipairs(places) do if p.raid == (g[1] == "raids") then done[p.id] = true end end
+        end
+    end
+    if #groups == 2 then groups = { L.EVERY_PLACE } end
     for id in pairs(conf.places) do
-        if id ~= "all" then t[#t + 1] = Gear:PlaceName(id) or ("#" .. id) end
+        if id ~= "all" and not done[id] then t[#t + 1] = Gear:PlaceName(id) or ("#" .. id) end
     end
     table.sort(t)
+    for i = #groups, 1, -1 do table.insert(t, 1, groups[i]) end
     if conf.places.all then table.insert(t, 1, allText) end
     if #t == 0 then return "|cffff8040" .. L.NO_PLACES .. "|r" end
     return "|cffb0b0b0" .. table.concat(t, ", ") .. "|r"
@@ -289,7 +354,7 @@ end
 -- What the buttons do
 ---------------------------------------------------------------------------
 local function RulePlaces(rule)
-    PickPlaces(rule, rule, Gear:Name(rule.id, rule.link), L.ALL_PLACES, Changed)
+    PickPlaces(rule, rule, Gear:Name(rule.id, rule.link), false, Changed)
 end
 
 function ns:AddItem(link)
@@ -314,16 +379,67 @@ local function AddFromCursor()
     return true
 end
 
-local function PickWorn()
-    if AddFromCursor() then return end
-    local entries, worn = {}, Gear:Worn()
-    for slot = 1, 19 do
-        local w = worn[slot]
-        if w then
-            entries[#entries + 1] = { name = w.link, icon = Gear:Icon(w.id), click = function() ns:AddItem(w.link) end }
+-- Several items added at once: one choice of spec and places for all of them.
+local function AddItems(items)
+    local rules = {}
+    for _, it in ipairs(items) do rules[#rules + 1] = Store:AddRule(it.id, it.link) end
+    if #rules == 0 then return end
+    offset = math.huge
+    Changed()
+    if #rules == 1 then RulePlaces(rules[1]) return end
+    local conf = { spec = 0, places = {} }
+    PickPlaces(conf, conf, L.N_ITEMS:format(#rules), false, function()
+        for _, r in ipairs(rules) do
+            r.spec, r.places = conf.spec, {}
+            for p in pairs(conf.places) do r.places[p] = true end
         end
+        Changed()
+    end, true)
+end
+
+-- What you wear, have in the bags and had in the bank, with check marks.
+local function PickItems()
+    if AddFromCursor() then return end
+    local worn, bags, bank = Gear:Owned()
+    local entries, all, sel, inList = {}, {}, {}, {}
+    local c = Store:Char()
+    for _, r in ipairs(c and c.rules or {}) do inList[r.id] = true end
+    local function AllOn()
+        local n = 0
+        for _, it in ipairs(all) do
+            if not inList[it.id] then n = n + 1; if not sel[it.id] then return false end end
+        end
+        return n > 0
     end
-    OpenPicker("worn", L.PICK_WORN, entries)
+    entries[1] = { name = L.MARK_ALL, on = AllOn, click = function()
+        local mark = not AllOn() or nil
+        for _, it in ipairs(all) do if not inList[it.id] then sel[it.id] = mark end end
+    end }
+    local function Section(title, items, note)
+        entries[#entries + 1] = { header = true, name = title }
+        for _, it in ipairs(items or {}) do
+            all[#all + 1] = it
+            entries[#entries + 1] = { link = it.link,
+                name = "|T" .. Gear:Icon(it.id) .. ":16:16:0:0:64:64:5:59:5:59|t " .. it.link
+                    .. (inList[it.id] and " |cff808080" .. L.IN_LIST .. "|r" or ""),
+                on = function() return sel[it.id] end, click = function() sel[it.id] = not sel[it.id] or nil end }
+        end
+        if note then entries[#entries + 1] = { name = "|cff808080" .. note .. "|r" } end
+    end
+    Section(L.SEC_WORN, worn)
+    Section(L.SEC_BAGS, bags)
+    Section(L.SEC_BANK, bank, not bank and L.BANK_UNSEEN or #bank == 0 and L.BANK_EMPTY or nil)
+    OpenPicker("items", L.PICK_ITEMS, entries, {
+        text = function()
+            local n = 0
+            for _ in pairs(sel) do n = n + 1 end
+            return L.ADD_N:format(n), n > 0
+        end,
+        click = function()
+            local items = {}
+            for _, it in ipairs(all) do if sel[it.id] then items[#items + 1] = it end end
+            AddItems(items)
+        end })
 end
 
 local function Claim(id)
@@ -335,7 +451,14 @@ local function SaveSet(name, id)
     Gear:SaveSet(name, id)
     C_Timer.After(1, function()
         for _, s in ipairs(Gear:Sets()) do
-            if s.name == name then Say(L.SET_SAVED:format(name)); Changed() return end
+            if s.name == name then
+                Say(L.SET_SAVED:format(name))
+                -- the first set is the default one of the spec you are in
+                local spec = Gear:Spec() or 0
+                if (not id or Store:IsNew()) and Store:MakeDefault(s.id, s.name, spec) then Say(L.SET_DEFAULT:format(name, Gear:SpecName(spec))) end
+                Changed()
+                return
+            end
         end
         Say(L.SET_FAILED:format(name))
     end)
@@ -344,7 +467,14 @@ end
 local function AskUpdate(s) Dialog(L.ASK_UPDATE:format(s.name), false, nil, function() SaveSet(s.name, s.id) end) end
 
 local function NewSet()
-    Dialog(L.ASK_SET, true, "", function(name)
+    -- (a name to start with, one no set has yet)
+    local spec = Gear:Spec()
+    local c, used = Store:Char(), {}
+    for _, s in ipairs(Gear:Sets()) do used[s.name] = true end
+    local base = spec and c and c.specNames[spec] or L.SET_NAME
+    local first, n = base, 2
+    while used[first] do first = base .. " " .. n; n = n + 1 end
+    Dialog(L.ASK_SET, true, first, function(name)
         if name == "" then return end
         for _, s in ipairs(Gear:Sets()) do if s.name == name then AskUpdate(s) return end end
         SaveSet(name)
@@ -365,7 +495,7 @@ end
 local function EditPlaces(e)
     if e.rule then RulePlaces(e.rule) return end
     local conf = Store:SetConf(e.set.id, e.set.name, true)
-    PickPlaces(conf, conf, e.set.name, L.OTHER_PLACES, function() Claim(e.set.id); Changed() end)
+    PickPlaces(conf, conf, e.set.name, true, function() Claim(e.set.id); Changed() end)
 end
 
 local function RowTip(owner, e)
@@ -376,10 +506,13 @@ local function RowTip(owner, e)
         GameTooltip:SetText(e.set.name, 1, 0.82, 0)
         local worn, bags = {}, Gear:Bags()
         for _, w in pairs(Gear:Worn()) do worn[w.id] = true end
+        local c = Store:Char()
+        local bank = c and c.bank or {}
         for slot = 1, 19 do
             local id = e.set.items[slot]
             if id then
-                local where = worn[id] and "|cff60ff60" .. L.IS_WORN or bags[id] and "|cffffffff" .. L.IN_BAGS or "|cffff6060" .. L.NOT_IN_BAGS
+                local where = worn[id] and "|cff60ff60" .. L.IS_WORN or bags[id] and "|cffffffff" .. L.IN_BAGS
+                    or bank[id] and "|cffffd100" .. L.IN_BANK or "|cffff6060" .. L.NOT_IN_BAGS
                 GameTooltip:AddDoubleLine(Gear:Name(id), where .. "|r", 1, 1, 1)
             end
         end
@@ -414,9 +547,9 @@ function Refresh()
     frame.specText:SetText(spec and L.SPEC_NOW:format(Gear:SpecName(spec)) or "")
     empty:SetShown(#list == 0)
     empty:SetText(tab == "sets" and L.EMPTY_SETS or L.EMPTY_ITEMS)
-    mainButton:SetText(tab == "sets" and L.SAVE_WORN or L.ADD_WORN)
+    mainButton:SetText(tab == "sets" and L.SAVE_WORN or L.ADD_ITEMS)
     dropText:SetText(tab == "sets" and L.HINT_SETS or L.HINT_ITEMS)
-    local combat = Gear.InCombat()
+    local combat, places = Gear.InCombat(), Gear:Places()
     for i = 1, ROWS do
         local row, e = rows[i], list[i + offset]
         row.data = e
@@ -437,7 +570,7 @@ function Refresh()
                 end
                 row.name:SetText(e.set.name .. "  " .. table.concat(icons))
             end
-            row.info:SetText(PlacesText(conf, all))
+            row.info:SetText(PlacesText(conf, all, places))
             row.spec:SetText(Gear:SpecName(conf.spec))
             row.places:SetText(L.PLACES)
             row.save:SetText(L.UPDATE)
@@ -586,7 +719,7 @@ local function Build()
     mainButton = CreateFrame("Button", "MilkshaksonArmoryAdd", frame, "UIPanelButtonTemplate")
     mainButton:SetSize(190, 22)
     mainButton:SetPoint("BOTTOMLEFT", 10, 10)
-    mainButton:SetScript("OnClick", function() if tab == "sets" then NewSet() else PickWorn() end end)
+    mainButton:SetScript("OnClick", function() if tab == "sets" then NewSet() else PickItems() end end)
     mainButton:SetScript("OnReceiveDrag", AddFromCursor)
     dropText = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     dropText:SetPoint("LEFT", mainButton, "RIGHT", 10, 0)
@@ -606,7 +739,11 @@ function ns:Toggle(show)
     -- Above the Settings window when opened from Options (it is HIGH strata).
     local onTop = SettingsPanel and SettingsPanel:IsShown()
     frame:SetFrameStrata(onTop and "DIALOG" or "MEDIUM")
-    if show then frame:Raise() end
+    if show then
+        frame:Raise()
+        -- nothing set up yet: start with saving what you wear
+        if not frame:IsShown() and Gear:HasSets() and Store:IsNew() then tab, offset = "sets", 0 end
+    end
     frame:SetShown(show)
 end
 
@@ -623,6 +760,17 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 local snapGen = 0
+local bankOpen, bankGen = false, 0
+
+-- (many slots change at once: one look for all of them, only while it is open)
+local function BankSoon()
+    bankGen = bankGen + 1
+    local mine = bankGen
+    C_Timer.After(0.5, function()
+        if mine ~= bankGen or not bankOpen then return end
+        if perf then perf:Run("bank", Gear.ScanBank, Gear) else Gear:ScanBank() end
+    end)
+end
 
 -- (a two-hander changes two slots, one event each: look once, a moment later)
 local function SnapshotSoon()
@@ -642,7 +790,8 @@ ev:SetScript("OnEvent", function(self, event, ...)
         Build()
         for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ACTIVE_TALENT_GROUP_CHANGED",
             "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED",
-            "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+            "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_UPDATE_DELAYED" }) do
             pcall(self.RegisterEvent, self, e)
         end
         -- (timed: MilkshaksonArmoryDB.perf, to find lag)
@@ -664,6 +813,13 @@ ev:SetScript("OnEvent", function(self, event, ...)
         for _, s in ipairs(Gear:Sets()) do ids[s.id] = true end
         Store:PruneSets(ids)
         Refresh()
+    elseif event == "BANKFRAME_OPENED" then
+        bankOpen = true
+        BankSoon()
+    elseif event == "BANKFRAME_CLOSED" then
+        bankOpen = false
+    elseif event == "BAG_UPDATE_DELAYED" then
+        if bankOpen then BankSoon() end
     elseif event == "EQUIPMENT_SWAP_FINISHED" then
         Gear:OnSetDone()
     elseif event == "PLAYER_REGEN_DISABLED" then

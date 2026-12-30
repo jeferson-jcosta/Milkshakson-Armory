@@ -9,8 +9,8 @@
 - **Swap** changes the gear with one click, out of combat. **Not now** keeps it quiet until you leave.
 
 ## 📋 Your rules
-- **Items:** drag an item to the window, mark its dungeons and raids and its spec. The trinket against undead only in the places with undead.
-- **Sets:** the game's own equipment sets, each with its places and spec, plus a default one for the other places.
+- **Items:** drag an item to the window, mark its dungeons and raids and its spec. Or mark several in a list: worn, bags and bank (as of your last visit). The trinket against undead only in the places with undead.
+- **Sets:** the game's own equipment sets, each with its places and spec, plus a default one for the other places. Mark all places, all dungeons or all raids with one click.
 - Saved **per character**. You choose the places: the game does not tell addons which creatures a dungeon has.
 
 ## 🎨 Your way
@@ -46,8 +46,8 @@ Download the zip from [Releases](../../releases) and extract it into `World of W
 - **Trocar** muda o equipamento com um clique, fora de combate. **Agora não** silencia até você sair.
 
 ### 📋 Suas regras
-- **Itens:** arraste um item para a janela, marque as masmorras e raides e a spec. O berloque contra mortos-vivos só nos lugares com mortos-vivos.
-- **Conjuntos:** os conjuntos do próprio jogo, cada um com seus lugares e spec, e um padrão para os outros lugares.
+- **Itens:** arraste um item para a janela, marque as masmorras e raides e a spec. Ou marque vários numa lista: equipados, bolsas e banco (da última visita). O berloque contra mortos-vivos só nos lugares com mortos-vivos.
+- **Conjuntos:** os conjuntos do próprio jogo, cada um com seus lugares e spec, e um padrão para os outros lugares. Marque todos os lugares, todas as masmorras ou todas as raides com um clique.
 - Salvo **por personagem**. Você escolhe os lugares: o jogo não informa aos addons quais criaturas há numa masmorra.
 
 ### 🎨 Do seu jeito
