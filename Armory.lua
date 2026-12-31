@@ -3,15 +3,18 @@
 -- window to set it up, and the check when you walk in.
 local ADDON, ns = ...
 local L = ns.L
-local Store, Gear, Check, Alert = ns.Store, ns.Gear, ns.Check, ns.Alert
+local Store, Gear, Check, Alert, Doll = ns.Store, ns.Gear, ns.Check, ns.Alert, ns.Doll
 
 local PREFIX = "|cff66a5ff[Armory]|r "
-local W, H = 700, 440
-local ROWS, ROW_H = 9, 36
+local W, H = 800, 540
+local ROWS, ROW_H = 6, 62             -- the list, right of the character
+local LIST_X = 10 + Doll.W + 10
+local LIST_W = W - LIST_X - 10
 
 local settings, perf
 local frame, rows, tabs, empty, dropText, mainButton = nil, {}, {}, nil, nil, nil
 local list, offset, tab = {}, 0, "items"
+local slotSel, setSel                 -- slot the items are filtered by, set shown on the character
 local Refresh, Queue
 
 -- Messages: the chat, plus the "Milkshakson-Addons" conversation of Milkshakson-Phone (optional).
@@ -176,7 +179,7 @@ end
 -- Picker beside the window: check marks for places or for the gear to add
 ---------------------------------------------------------------------------
 local picker
-local P_ROWS, P_ROW_H = 17, 21
+local P_ROWS, P_ROW_H = 22, 21
 local picks, pickOffset, pickOwner, pickButton = {}, 0, nil, nil
 
 local function Text(e) return type(e.name) == "function" and e.name() or e.name end
@@ -363,7 +366,7 @@ function ns:AddItem(link)
     if not Gear:Slots(id) then Say(L.NOT_GEAR:format(link)) return end
     local rule = Store:AddRule(id, link)
     if not rule then return end
-    tab = "items"
+    tab, slotSel = "items", nil
     offset = math.huge
     Refresh()
     RulePlaces(rule)     -- (an item without a place is not in use yet)
@@ -397,7 +400,13 @@ local function AddItems(items)
     end, true)
 end
 
--- What you wear, have in the bags and had in the bank, with check marks.
+local function Fits(id, slot)
+    for _, s in ipairs(Gear:Slots(id) or {}) do if s == slot then return true end end
+    return false
+end
+
+-- What you wear, have in the bags and had in the bank, with check marks (only
+-- what goes in the slot picked on the character, if any).
 local function PickItems()
     if AddFromCursor() then return end
     local worn, bags, bank = Gear:Owned()
@@ -417,19 +426,19 @@ local function PickItems()
     end }
     local function Section(title, items, note)
         entries[#entries + 1] = { header = true, name = title }
-        for _, it in ipairs(items or {}) do
+        for _, it in ipairs(items or {}) do if not slotSel or Fits(it.id, slotSel) then
             all[#all + 1] = it
             entries[#entries + 1] = { link = it.link,
                 name = "|T" .. Gear:Icon(it.id) .. ":16:16:0:0:64:64:5:59:5:59|t " .. it.link
                     .. (inList[it.id] and " |cff808080" .. L.IN_LIST .. "|r" or ""),
                 on = function() return sel[it.id] end, click = function() sel[it.id] = not sel[it.id] or nil end }
-        end
+        end end
         if note then entries[#entries + 1] = { name = "|cff808080" .. note .. "|r" } end
     end
     Section(L.SEC_WORN, worn)
     Section(L.SEC_BAGS, bags)
     Section(L.SEC_BANK, bank, not bank and L.BANK_UNSEEN or #bank == 0 and L.BANK_EMPTY or nil)
-    OpenPicker("items", L.PICK_ITEMS, entries, {
+    OpenPicker("items", slotSel and Doll.SlotName(slotSel) or L.PICK_ITEMS, entries, {
         text = function()
             local n = 0
             for _ in pairs(sel) do n = n + 1 end
@@ -453,6 +462,7 @@ local function SaveSet(name, id)
         for _, s in ipairs(Gear:Sets()) do
             if s.name == name then
                 Say(L.SET_SAVED:format(name))
+                setSel = s.id
                 -- the first set is the default one of the spec you are in
                 local spec = Gear:Spec() or 0
                 if (not id or Store:IsNew()) and Store:MakeDefault(s.id, s.name, spec) then Say(L.SET_DEFAULT:format(name, Gear:SpecName(spec))) end
@@ -498,23 +508,30 @@ local function EditPlaces(e)
     PickPlaces(conf, conf, e.set.name, true, function() Claim(e.set.id); Changed() end)
 end
 
+-- Where the items of a set are: function(id) -> text, at hand?, link
+local function Finder()
+    local worn, bags = {}, Gear:Bags()
+    for _, w in pairs(Gear:Worn()) do worn[w.id] = w.link end
+    local c = Store:Char()
+    local bank = c and c.bank or {}
+    return function(id)
+        if worn[id] then return "|cff60ff60" .. L.IS_WORN .. "|r", true, worn[id] end
+        if bags[id] then return "|cffffffff" .. L.IN_BAGS .. "|r", true, bags[id].link end
+        if bank[id] then return "|cffffd100" .. L.IN_BANK .. "|r", false, bank[id] end
+        return "|cffff6060" .. L.NOT_IN_BAGS .. "|r", false
+    end
+end
+
 local function RowTip(owner, e)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     if e.rule then
         pcall(GameTooltip.SetHyperlink, GameTooltip, e.rule.link or ("item:" .. e.rule.id))
     else
         GameTooltip:SetText(e.set.name, 1, 0.82, 0)
-        local worn, bags = {}, Gear:Bags()
-        for _, w in pairs(Gear:Worn()) do worn[w.id] = true end
-        local c = Store:Char()
-        local bank = c and c.bank or {}
+        local Where = Finder()
         for slot = 1, 19 do
             local id = e.set.items[slot]
-            if id then
-                local where = worn[id] and "|cff60ff60" .. L.IS_WORN or bags[id] and "|cffffffff" .. L.IN_BAGS
-                    or bank[id] and "|cffffd100" .. L.IN_BANK or "|cffff6060" .. L.NOT_IN_BAGS
-                GameTooltip:AddDoubleLine(Gear:Name(id), where .. "|r", 1, 1, 1)
-            end
+            if id then GameTooltip:AddDoubleLine(Gear:Name(id), (Where(id)), 1, 1, 1) end
         end
     end
     GameTooltip:Show()
@@ -529,8 +546,54 @@ local function BuildList()
         for _, s in ipairs(Gear:Sets()) do list[#list + 1] = { set = s } end
     else
         local c = Store:Char()
-        for _, r in ipairs(c and c.rules or {}) do list[#list + 1] = { rule = r } end
+        for _, r in ipairs(c and c.rules or {}) do
+            if not slotSel or Fits(r.id, slotSel) then list[#list + 1] = { rule = r } end
+        end
     end
+end
+
+-- The character: the set picked in the list, or what you wear with the number
+-- of items of your list for each slot.
+local function DrawDoll()
+    local items = {}
+    if tab == "sets" then
+        local set
+        for _, e in ipairs(list) do if e.set.id == setSel then set = e.set end end
+        set = set or list[1] and list[1].set
+        setSel = set and set.id
+        if set then
+            local Where = Finder()
+            for slot, id in pairs(set.items) do
+                local where, here, link = Where(id)
+                items[slot] = { id = id, link = link, where = where, missing = not here }
+            end
+            Doll:Draw(set.name, items)
+            return
+        end
+    end
+    for slot, w in pairs(Gear:Worn()) do items[slot] = { id = w.id, link = w.link } end
+    if tab == "items" then
+        local c = Store:Char()
+        for _, r in ipairs(c and c.rules or {}) do
+            for _, slot in ipairs(Gear:Slots(r.id) or {}) do
+                items[slot] = items[slot] or {}
+                items[slot].count = (items[slot].count or 0) + 1
+            end
+        end
+    end
+    Doll:Draw(L.DOLL_WORN, items, tab == "items" and slotSel or nil, tab == "items" and L.SLOT_TIP or nil)
+end
+
+local function SelectSet(e)
+    if e and e.set and setSel ~= e.set.id then setSel = e.set.id; Refresh() end
+end
+
+local function ClickSlot(slot)
+    if AddFromCursor() or tab ~= "items" then return end
+    slotSel = slotSel ~= slot and slot or nil
+    offset = 0
+    if pickOwner == "items" then ClosePicker() end
+    Refresh()
 end
 
 function Refresh()
@@ -541,12 +604,15 @@ function Refresh()
     tabs.items:SetText(L.TAB_ITEMS)
     tabs.sets:SetText(L.TAB_SETS)
     tabs.sets:SetShown(Gear:HasSets())
-    for k, b in pairs(tabs) do if k == tab then b:LockHighlight() else b:UnlockHighlight() end end
+    for k, b in pairs(tabs) do b.line:SetShown(k == tab) end
+    DrawDoll()
     frame.head:SetText(L.TITLE)
     local spec = Gear:Spec()
     frame.specText:SetText(spec and L.SPEC_NOW:format(Gear:SpecName(spec)) or "")
     empty:SetShown(#list == 0)
-    empty:SetText(tab == "sets" and L.EMPTY_SETS or L.EMPTY_ITEMS)
+    empty:SetText(tab == "sets" and L.EMPTY_SETS or slotSel and L.EMPTY_SLOT or L.EMPTY_ITEMS)
+    frame.listHead:SetText(tab == "sets" and L.LIST_SETS or slotSel and L.LIST_SLOT:format(Doll.SlotName(slotSel)) or L.LIST_ITEMS)
+    frame.more:SetText(#list > ROWS and L.SCROLL or "")
     mainButton:SetText(tab == "sets" and L.SAVE_WORN or L.ADD_ITEMS)
     dropText:SetText(tab == "sets" and L.HINT_SETS or L.HINT_ITEMS)
     local combat, places = Gear.InCombat(), Gear:Places()
@@ -558,18 +624,14 @@ function Refresh()
             local conf, all
             if e.rule then
                 conf, all = e.rule, L.ALL_PLACES
-                row.icon:SetTexture(Gear:Icon(e.rule.id))
+                row.icon:Item(e.rule.id)
                 row.name:SetText(e.rule.link or Gear:Name(e.rule.id))
             else
                 conf, all = Store:SetConf(e.set.id, e.set.name) or { spec = 0, places = {} }, L.OTHER_PLACES
-                row.icon:SetTexture(e.set.icon or "Interface\\Icons\\INV_Chest_Plate06")
-                local icons = {}
-                for slot = 1, 19 do
-                    local id = e.set.items[slot]
-                    if id then icons[#icons + 1] = "|T" .. Gear:Icon(id) .. ":13:13:0:0:64:64:5:59:5:59|t" end
-                end
-                row.name:SetText(e.set.name .. "  " .. table.concat(icons))
+                row.icon:Plain(e.set.icon or "Interface\\Icons\\INV_Chest_Plate06", true)
+                row.name:SetText(e.set.name)
             end
+            row.sel:SetShown(e.set ~= nil and e.set.id == setSel)
             row.info:SetText(PlacesText(conf, all, places))
             row.spec:SetText(Gear:SpecName(conf.spec))
             row.places:SetText(L.PLACES)
@@ -580,18 +642,24 @@ function Refresh()
             row.del:SetShown(e.rule ~= nil)
             row.save:SetEnabled(not combat)
             row.wear:SetEnabled(not combat)
-            -- (a width, not a RIGHT anchor: that one would also move the text up / down)
-            local width = W - 20 - 36 - (e.set and 304 or 194)
-            row.name:SetWidth(width)
-            row.info:SetWidth(width)
-            row.places:ClearAllPoints()
-            if e.set then row.places:SetPoint("RIGHT", row.save, "LEFT", -4, 0)
-            else row.places:SetPoint("RIGHT", row.del, "LEFT", -4, 0) end
         end
     end
     PickerRefresh()
 end
 ns.Refresh = function() Refresh() end
+
+-- One redraw for a burst of events, only while the window is open.
+local soon
+local function RefreshSoon(dressed)
+    if not (frame and frame:IsShown()) then return end
+    if dressed then Doll:Character() end
+    if soon then return end
+    soon = true
+    C_Timer.After(0.2, function()
+        soon = nil
+        if perf then perf:Run("window", Refresh) else Refresh() end
+    end)
+end
 
 local function Place()
     frame:ClearAllPoints()
@@ -605,7 +673,11 @@ end
 local function RowButton(row, w, onClick, tip)
     local b = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
     b:SetSize(w, 20)
-    b:SetScript("OnClick", function(_, button) if row.data then onClick(row.data, button) end end)
+    b.themeAct = true          -- (a dim edge: it reads as a button on the row)
+    b:SetScript("OnClick", function(_, button)
+        local e = row.data
+        if e then SelectSet(e); onClick(e, button) end
+    end)
     if tip then
         b:SetScript("OnEnter", function(self)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -639,7 +711,7 @@ local function Build()
         if l and t then settings.winPoint = { l * s, t * s } end
         Place()
     end)
-    frame:SetScript("OnShow", function() Refresh() end)
+    frame:SetScript("OnShow", function() Doll:Character(); Refresh() end)
     frame:SetScript("OnHide", ClosePicker)
     frame:SetScript("OnReceiveDrag", AddFromCursor)
     frame:SetScript("OnMouseUp", AddFromCursor)
@@ -666,33 +738,56 @@ local function Build()
         b:SetSize(120, 22)
         b:SetPoint("TOPLEFT", 10 + (i - 1) * 124, -32)
         b:SetScript("OnClick", function() tab = key; offset = 0; ClosePicker(); Refresh() end)
+        b.line = b:CreateTexture(nil, "OVERLAY")       -- the open tab
+        b.line:SetPoint("BOTTOMLEFT", 2, 0)
+        b.line:SetPoint("BOTTOMRIGHT", -2, 0)
+        b.line:SetHeight(2)
+        ns.Theme:Skin(b.line, "accent")
         tabs[key] = b
     end
     frame.specText = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     frame.specText:SetPoint("TOPRIGHT", -14, -37)
+    Doll:Build(frame, ClickSlot, AddFromCursor):SetPoint("TOPLEFT", 10, -62)
+    frame.listHead = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    frame.listHead:SetPoint("TOPLEFT", LIST_X + 2, -65)
+    frame.listHead:SetWidth(LIST_W - 120)
+    frame.listHead:SetJustifyH("LEFT")
+    frame.listHead:SetWordWrap(false)
+    frame.more = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    frame.more:SetPoint("TOPRIGHT", -12, -65)
     empty = frame:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    empty:SetPoint("TOPLEFT", 16, -74)
-    empty:SetPoint("TOPRIGHT", -16, -74)
+    empty:SetPoint("TOPLEFT", LIST_X + 6, -92)
+    empty:SetWidth(LIST_W - 12)
     empty:SetJustifyH("LEFT")
     for i = 1, ROWS do
-        local row = CreateFrame("Frame", "MilkshaksonArmoryRow" .. i, frame)
-        row:SetSize(W - 20, ROW_H)
-        row:SetPoint("TOPLEFT", 10, -62 - (i - 1) * ROW_H)
+        local row = CreateFrame("Frame", "MilkshaksonArmoryRow" .. i, frame, "BackdropTemplate")
+        row:SetSize(LIST_W, ROW_H)
+        row:SetPoint("TOPLEFT", LIST_X, -84 - (i - 1) * (ROW_H + 6))
+        if row.SetBackdrop then
+            row:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        end
+        ns.Theme:Skin(row, "box")
         row:EnableMouse(true)
         row:SetScript("OnEnter", function(self) if self.data then RowTip(self, self.data) end end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         row:SetScript("OnReceiveDrag", AddFromCursor)
-        row:SetScript("OnMouseUp", AddFromCursor)
-        row.icon = row:CreateTexture(nil, "ARTWORK")
-        row.icon:SetSize(28, 28)
-        row.icon:SetPoint("LEFT", 2, 0)
-        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row:SetScript("OnMouseUp", function(self) if not AddFromCursor() then SelectSet(self.data) end end)
+        row.sel = row:CreateTexture(nil, "ARTWORK")    -- the set on the character
+        row.sel:SetPoint("TOPLEFT", 1, -1)
+        row.sel:SetPoint("BOTTOMLEFT", 1, 1)
+        row.sel:SetWidth(3)
+        ns.Theme:Skin(row.sel, "accent")
+        row.icon = Doll.Icon(row, 44)
+        row.icon.edge:SetPoint("LEFT", 9, 0)
+        -- (a width, not a RIGHT anchor: that one would also move the text up / down)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 6, 0)
+        row.name:SetPoint("TOPLEFT", 61, -6)
+        row.name:SetWidth(LIST_W - 61 - 34)
         row.name:SetJustifyH("LEFT")
         row.name:SetWordWrap(false)
         row.info = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.info:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 6, 0)
+        row.info:SetPoint("TOPLEFT", 61, -22)
+        row.info:SetWidth(LIST_W - 61 - 10)
         row.info:SetJustifyH("LEFT")
         row.info:SetWordWrap(false)
         row.del = RowButton(row, 24, function(e)
@@ -703,17 +798,18 @@ local function Build()
             end)
         end, "DELETE_TIP")
         row.del:SetText("x")
-        row.del:SetPoint("RIGHT", 0, 0)
-        row.wear = RowButton(row, 60, function(e)
+        row.del:SetPoint("TOPRIGHT", -4, -4)
+        -- what it is for on the left, what to do with it on the right
+        row.spec = RowButton(row, 100, CycleSpec, "SPEC_TIP")
+        row.spec:SetPoint("BOTTOMLEFT", 59, 5)
+        row.places = RowButton(row, 80, EditPlaces, "PLACES_TIP")
+        row.places:SetPoint("LEFT", row.spec, "RIGHT", 4, 0)
+        row.wear = RowButton(row, 76, function(e)
             if not Gear:WearSet(e.set.id, SwapDone) then Say(L.IN_COMBAT) end
         end)
-        row.wear:SetPoint("RIGHT", 0, 0)
-        row.save = RowButton(row, 70, function(e) AskUpdate(e.set) end, "UPDATE_TIP")
+        row.wear:SetPoint("BOTTOMRIGHT", -5, 5)
+        row.save = RowButton(row, 80, function(e) AskUpdate(e.set) end, "UPDATE_TIP")
         row.save:SetPoint("RIGHT", row.wear, "LEFT", -4, 0)
-        row.places = RowButton(row, 70, EditPlaces, "PLACES_TIP")
-        row.places:SetPoint("RIGHT", row.del, "LEFT", -4, 0)
-        row.spec = RowButton(row, 84, CycleSpec, "SPEC_TIP")
-        row.spec:SetPoint("RIGHT", row.places, "LEFT", -4, 0)
         rows[i] = row
     end
     mainButton = CreateFrame("Button", "MilkshaksonArmoryAdd", frame, "UIPanelButtonTemplate")
@@ -727,7 +823,7 @@ local function Build()
     dropText:SetJustifyH("LEFT")
     frame:EnableMouseWheel(true)
     frame:SetScript("OnMouseWheel", function(_, d) offset = offset - d * 2; Refresh() end)
-    ns.Theme:Skin(frame, "window", 220)
+    ns.Theme:Skin(frame, "window", 0)
     ns.Theme:Skin(frame, "tree")
     frame:Hide()
     Place()
@@ -791,7 +887,7 @@ ev:SetScript("OnEvent", function(self, event, ...)
         for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ACTIVE_TALENT_GROUP_CHANGED",
             "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED",
             "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_UPDATE_DELAYED" }) do
+            "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BAG_UPDATE_DELAYED", "ITEM_DATA_LOAD_RESULT" }) do
             pcall(self.RegisterEvent, self, e)
         end
         -- (timed: MilkshaksonArmoryDB.perf, to find lag)
@@ -806,6 +902,7 @@ ev:SetScript("OnEvent", function(self, event, ...)
         Queue(1)
     elseif event == "PLAYER_EQUIPMENT_CHANGED" then
         Gear:OnEquipped((...))
+        RefreshSoon(true)
         SnapshotSoon()
         if Gear:Place() and not Gear:Swapping() then Queue(0.7) end
     elseif event == "EQUIPMENT_SETS_CHANGED" then
@@ -820,6 +917,9 @@ ev:SetScript("OnEvent", function(self, event, ...)
         bankOpen = false
     elseif event == "BAG_UPDATE_DELAYED" then
         if bankOpen then BankSoon() end
+        RefreshSoon()
+    elseif event == "ITEM_DATA_LOAD_RESULT" then
+        if Gear:Loaded((...)) then RefreshSoon() end
     elseif event == "EQUIPMENT_SWAP_FINISHED" then
         Gear:OnSetDone()
     elseif event == "PLAYER_REGEN_DISABLED" then

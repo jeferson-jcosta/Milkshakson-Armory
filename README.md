@@ -11,6 +11,7 @@
 ## 📋 Your rules
 - **Items:** drag an item to the window, mark its dungeons and raids and its spec. Or mark several in a list: worn, bags and bank (as of your last visit). The trinket against undead only in the places with undead.
 - **Sets:** the game's own equipment sets, each with its places and spec, plus a default one for the other places. Mark all places, all dungeons or all raids with one click.
+- **Your character in the window**, with the gear in its slots: click a slot for its items, or a set to see it.
 - Saved **per character**. You choose the places: the game does not tell addons which creatures a dungeon has.
 
 ## 🎨 Your way
@@ -48,6 +49,7 @@ Download the zip from [Releases](../../releases) and extract it into `World of W
 ### 📋 Suas regras
 - **Itens:** arraste um item para a janela, marque as masmorras e raides e a spec. Ou marque vários numa lista: equipados, bolsas e banco (da última visita). O berloque contra mortos-vivos só nos lugares com mortos-vivos.
 - **Conjuntos:** os conjuntos do próprio jogo, cada um com seus lugares e spec, e um padrão para os outros lugares. Marque todos os lugares, todas as masmorras ou todas as raides com um clique.
+- **Seu personagem na janela**, com o equipamento em cada espaço: clique num espaço para ver os itens dele, ou num conjunto para vê-lo.
 - Salvo **por personagem**. Você escolhe os lugares: o jogo não informa aos addons quais criaturas há numa masmorra.
 
 ### 🎨 Do seu jeito

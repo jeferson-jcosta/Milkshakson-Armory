@@ -129,6 +129,28 @@ function G:Name(id, link)
     return Call(C_Item and C_Item.GetItemNameByID, id) or (link and link:match("%[(.-)%]")) or ("item:" .. tostring(id))
 end
 
+-- Color of an item's quality. The game may not have the item at hand yet: grey,
+-- asked for once, and drawn again when it comes (ITEM_DATA_LOAD_RESULT).
+local asked = {}
+function G:Color(id)
+    local q = Call(C_Item and C_Item.GetItemQualityByID, id)
+    local c = type(q) == "number" and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    if c then return c.r, c.g, c.b end
+    if q == nil and asked[id] == nil then
+        asked[id] = true
+        Call(C_Item and C_Item.RequestLoadItemDataByID, id)
+    end
+    return 0.5, 0.5, 0.5
+end
+
+-- An item we asked for has come?
+function G:Loaded(id)
+    id = Plain(id)
+    if not (id and asked[id]) then return false end
+    asked[id] = false
+    return true
+end
+
 function G:Worn()
     local out = {}
     for slot = 1, 19 do

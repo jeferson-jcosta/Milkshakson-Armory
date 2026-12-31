@@ -24,6 +24,7 @@ Store.lua
 Gear.lua
 Check.lua
 Alert.lua
+Doll.lua
 Armory.lua
 Options.lua
 About.lua
