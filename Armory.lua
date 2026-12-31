@@ -508,6 +508,27 @@ local function EditPlaces(e)
     PickPlaces(conf, conf, e.set.name, true, function() Claim(e.set.id); Changed() end)
 end
 
+-- The icon of a set: one of its items.
+local function PickIcon(e)
+    local s, entries, seen = e.set, {}, {}
+    local now = s.icon
+    for slot = 1, 19 do
+        local id = s.items[slot]
+        if id and not seen[id] then
+            seen[id] = true
+            local icon = Gear:Icon(id)
+            entries[#entries + 1] = { link = "item:" .. id,
+                name = function() return "|T" .. icon .. ":16:16:0:0:64:64:5:59:5:59|t " .. Gear:Name(id) end,
+                on = function() return icon == now end,
+                click = function()
+                    if Gear.InCombat() then Say(L.IN_COMBAT) return end
+                    if Gear:SetIcon(s.id, s.name, icon) then now = icon; Refresh() end
+                end }
+        end
+    end
+    OpenPicker("icon", L.PICK_ICON:format(s.name), entries)
+end
+
 -- Where the items of a set are: function(id) -> text, at hand?, link
 local function Finder()
     local worn, bags = {}, Gear:Bags()
@@ -567,7 +588,8 @@ local function DrawDoll()
                 local where, here, link = Where(id)
                 items[slot] = { id = id, link = link, where = where, missing = not here }
             end
-            Doll:Draw(set.name, items)
+            local on = Check.IsOn(set, Gear:Worn())
+            Doll:Draw(on and ("|cff40ff40" .. set.name .. " - " .. L.IS_WORN .. "|r") or set.name, items)
             return
         end
     end
@@ -615,7 +637,7 @@ function Refresh()
     frame.more:SetText(#list > ROWS and L.SCROLL or "")
     mainButton:SetText(tab == "sets" and L.SAVE_WORN or L.ADD_ITEMS)
     dropText:SetText(tab == "sets" and L.HINT_SETS or L.HINT_ITEMS)
-    local combat, places = Gear.InCombat(), Gear:Places()
+    local combat, places, worn = Gear.InCombat(), Gear:Places(), Gear:Worn()
     for i = 1, ROWS do
         local row, e = rows[i], list[i + offset]
         row.data = e
@@ -631,7 +653,11 @@ function Refresh()
                 row.icon:Plain(e.set.icon or "Interface\\Icons\\INV_Chest_Plate06", true)
                 row.name:SetText(e.set.name)
             end
+            row.iconButton:SetShown(e.set ~= nil)
             row.sel:SetShown(e.set ~= nil and e.set.id == setSel)
+            local on = e.set ~= nil and Check.IsOn(e.set, worn)
+            row.on:SetShown(on)
+            row.on.text:SetText(L.SET_ON)
             row.info:SetText(PlacesText(conf, all, places))
             row.spec:SetText(Gear:SpecName(conf.spec))
             row.places:SetText(L.PLACES)
@@ -641,7 +667,7 @@ function Refresh()
             row.wear:SetShown(e.set ~= nil)
             row.del:SetShown(e.rule ~= nil)
             row.save:SetEnabled(not combat)
-            row.wear:SetEnabled(not combat)
+            row.wear:SetEnabled(not combat and not on)
         end
     end
     PickerRefresh()
@@ -773,12 +799,40 @@ local function Build()
         row:SetScript("OnReceiveDrag", AddFromCursor)
         row:SetScript("OnMouseUp", function(self) if not AddFromCursor() then SelectSet(self.data) end end)
         row.sel = row:CreateTexture(nil, "ARTWORK")    -- the set on the character
-        row.sel:SetPoint("TOPLEFT", 1, -1)
-        row.sel:SetPoint("BOTTOMLEFT", 1, 1)
+        row.sel:SetPoint("TOPLEFT", 2, -2)
+        row.sel:SetPoint("BOTTOMLEFT", 2, 2)
         row.sel:SetWidth(3)
         ns.Theme:Skin(row.sel, "accent")
+        -- the set you are wearing: green card with a check mark
+        row.on = CreateFrame("Frame", nil, row, "BackdropTemplate")
+        row.on:SetAllPoints()
+        if row.on.SetBackdrop then
+            row.on:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 })
+            row.on:SetBackdropColor(0.1, 0.8, 0.2, 0.14)
+            row.on:SetBackdropBorderColor(0.25, 0.9, 0.3, 1)
+        end
+        row.on.text = row.on:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.on.text:SetPoint("TOPRIGHT", -9, -7)
+        row.on.text:SetTextColor(0.25, 1, 0.25)
+        row.on.mark = row.on:CreateTexture(nil, "OVERLAY")
+        row.on.mark:SetSize(18, 18)
+        row.on.mark:SetPoint("RIGHT", row.on.text, "LEFT", -4, 0)
+        row.on.mark:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
         row.icon = Doll.Icon(row, 44)
         row.icon.edge:SetPoint("LEFT", 9, 0)
+        row.iconButton = CreateFrame("Button", nil, row)      -- (sets only)
+        row.iconButton:SetAllPoints(row.icon.edge)
+        row.iconButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        row.iconButton:SetScript("OnClick", function()
+            local e = row.data
+            if e and e.set then SelectSet(e); PickIcon(e) end
+        end)
+        row.iconButton:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.ICON_TIP, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        row.iconButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
         -- (a width, not a RIGHT anchor: that one would also move the text up / down)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         row.name:SetPoint("TOPLEFT", 61, -6)

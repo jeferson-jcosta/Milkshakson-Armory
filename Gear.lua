@@ -294,6 +294,13 @@ function G:SaveSet(name, id)
     return (pcall(E.CreateEquipmentSet, name, icon))
 end
 
+-- Changes only the icon of a set (its name and items stay). false = refused.
+function G:SetIcon(id, name, icon)
+    local E = C_EquipmentSet
+    if not (G:HasSets() and E.ModifyEquipmentSet) or G.InCombat() then return false end
+    return (pcall(E.ModifyEquipmentSet, id, name, icon))
+end
+
 ---------------------------------------------------------------------------
 -- Swap: one step at a time, the next when the game confirms (or after a while)
 ---------------------------------------------------------------------------

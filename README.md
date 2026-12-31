@@ -11,7 +11,7 @@
 ## 📋 Your rules
 - **Items:** drag an item to the window, mark its dungeons and raids and its spec. Or mark several in a list: worn, bags and bank (as of your last visit). The trinket against undead only in the places with undead.
 - **Sets:** the game's own equipment sets, each with its places and spec, plus a default one for the other places. Mark all places, all dungeons or all raids with one click.
-- **Your character in the window**, with the gear in its slots: click a slot for its items, or a set to see it.
+- **Your character in the window**, with the gear in its slots: click a slot for its items, or a set to see it. The set you are wearing is marked in green. Click a set's icon to pick another one from its items.
 - Saved **per character**. You choose the places: the game does not tell addons which creatures a dungeon has.
 
 ## 🎨 Your way

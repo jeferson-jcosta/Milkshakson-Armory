@@ -48,6 +48,26 @@ local function Default(sets, spec)
     end
 end
 
+-- The items of a set that are not worn: { { slot, id } }. Worn in any slot
+-- counts: a pair of rings may be the other way round.
+function C.Missing(set, wornNow)
+    local worn, out = {}, {}
+    for _, w in pairs(wornNow) do worn[w.id] = (worn[w.id] or 0) + 1 end
+    for slot = 1, 19 do
+        local id = set.items[slot]
+        if id then
+            if (worn[id] or 0) > 0 then worn[id] = worn[id] - 1
+            else out[#out + 1] = { slot = slot, id = id } end
+        end
+    end
+    return out
+end
+
+-- Wearing the whole set? (a set without items is never on)
+function C.IsOn(set, wornNow)
+    return next(set.items) ~= nil and #C.Missing(set, wornNow) == 0
+end
+
 function C.Run(x)
     local place, spec, opts = x.place, x.spec, x.opts
     local res = { wrong = {}, bring = {} }
@@ -60,25 +80,15 @@ function C.Run(x)
         return { id = id, link = x.bags[id].link }
     end
 
-    -- 1) the set. Worn in any slot counts: a pair of rings may be the other way round.
+    -- 1) the set
     local set = C.SetFor(x.sets, place, spec)
     local inSet, covered = {}, {}
     if set then
-        local worn = {}
-        for _, w in pairs(x.worn) do worn[w.id] = (worn[w.id] or 0) + 1 end
-        local missing, inBags = {}, 0
-        for slot = 1, 19 do
-            local id = set.items[slot]
-            if id then
-                inSet[id], covered[slot] = true, true
-                if (worn[id] or 0) > 0 then
-                    worn[id] = worn[id] - 1
-                else
-                    local bag = Take(id)
-                    if bag then inBags = inBags + 1 end
-                    missing[#missing + 1] = { slot = slot, id = id, bag = bag ~= nil }
-                end
-            end
+        for slot, id in pairs(set.items) do inSet[id], covered[slot] = true, true end
+        local missing, inBags = C.Missing(set, x.worn), 0
+        for _, m in ipairs(missing) do
+            m.bag = Take(m.id) ~= nil
+            if m.bag then inBags = inBags + 1 end
         end
         if #missing > 0 and opts.warnSets then
             res.set = { id = set.id, name = set.name, icon = set.icon, missing = missing, inBags = inBags }
